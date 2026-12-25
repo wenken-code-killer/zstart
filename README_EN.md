@@ -1,16 +1,15 @@
 <div align="center">
 
-# zstart
+# 🦊 zstart
 
-**A minimal Windows Start Menu replacement written in pure Rust + Win32 GDI**
+A tiny Windows Start Menu replacement written in Rust + Win32 GDI
 
-> Summon with a single `Win` press · single ~398 KB exe · no Explorer injection · no registry writes · instant response
+> Tap `Win` and it's there · one exe under 400 KB · doesn't touch the system · opens instantly
 
 [![Rust](https://img.shields.io/badge/Rust-1.101%2B-orange?logo=rust)](https://www.rust-lang.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)](https://www.microsoft.com/)
 [![Size](https://img.shields.io/badge/exe-%E2%89%88%20398%20KB-blue)](zstart-win-x64.zip)
 [![Stack](https://img.shields.io/badge/Stack-Win32%20GDI-blueviolet)](https://learn.microsoft.com/en-us/windows/win32/gdi/windows-gdi)
-[![No Electron](https://img.shields.io/badge/No%20Electron%20%7C%20No%20WebView-brightgreen)](zstart.exe)
 
 [简体中文](README.md) · [English](README_EN.md) · [日本語](README_JA.md)
 
@@ -18,53 +17,57 @@
 
 ---
 
-## Why zstart
+## Yet another Start Menu, why? 😅
 
-The built-in Start Menu is a multi-process UWP / XAML component that idles at tens to hundreds of MB and often takes 1–2 s to cold-start; Electron / WebView-based alternatives readily reach hundreds of MB. `zstart` takes another path: **one Win32 window with GDI double buffering, built to make "replacing the Start Menu" as light, fast, and predictable as possible**.
+Windows 10's built-in Start Menu gets heavy after a while: a pile of background processes, a second or two to cold-start, and it's always indexing. Electron / WebView replacements are worse — hundreds of MB before you do anything.
 
-| Metric | zstart | Electron / WebView class | Win10 built-in Start Menu |
+I just wanted something that **pops up the instant I tap `Win`, launches apps as I type, and stays out of the way of RAM and the registry**. Hence zstart — one Win32 window with GDI double buffering. That's the whole thing.
+
+Measured on Win10 Home 22H2 x64 (Build 19045):
+
+| | zstart | Electron / WebView class | Win10 built-in |
 |---|---|---|---|
-| Single exe size | **≈ 398 KB** (embedded multi-size logo) | Tens ~ hundreds of MB | System component |
-| Private memory | **≈ 2.3 MB** | Hundreds of MB | Multi-process, up to tens ~ hundreds of MB |
-| Idle CPU | **≈ 0** (no timers when hidden) | Always-on background | Continuous background indexing |
-| Window ready | **≈ 0.33 s** | Seconds | Cold start often 1–2 s |
-| Render stack | Win32 GDI + GDI+ (logo only) | Chromium / WebView2 | UWP / XAML (multi-process) |
-| Injects Explorer / writes registry | **No / No** | Varies | — |
+| exe size | **≈ 398 KB** (logo included) | tens ~ hundreds of MB | system component |
+| Memory | **≈ 2.3 MB** | hundreds of MB | several processes, tens ~ hundreds of MB |
+| Idle CPU | **≈ 0** (no timers once hidden) | background always on | constant indexing |
+| Time to open | **≈ 0.33 s** | seconds | often 1–2 s cold |
+| Drawing | Win32 GDI + GDI+ (logo only) | Chromium / WebView2 | UWP / XAML |
+| Registry / Explorer injection | **neither** | depends | — |
 
-> zstart is a single-window lightweight implementation with fewer features than the full system menu; "lightest" compares size / memory under the same "take over the Start Menu" capability.
+> To be fair: it does less than the built-in menu, on purpose. It's a small, fast window. The "light" comparison above is between things that equally take over the Start Menu.
 
 ---
 
-## Flowcharts: where the advantages come from
+## Three diagrams, to see how it ticks 📊
 
-### 1. Single-press Win takeover — no native menu, no locked keyboard
+### 1️⃣ What happens when you press `Win` (no accidental native menu, no stuck keyboard)
 
-A `WH_KEYBOARD_LL` hook swallows both down and up of a solitary Win press so the system (Explorer) never sees it. Only when a chord is detected does it re-inject Win with a `0x110` tag, preventing re-entry and "stuck modifier" states.
+Both down and up of a solitary `Win` press are swallowed by a `WH_KEYBOARD_LL` hook, so the system never sees it and the native menu can't pop up. Only when you chord (`Win+E`, etc.) does it re-inject `Win` tagged with `0x110` — the tag stops the hook from triggering itself.
 
 ```mermaid
 flowchart TD
     K["Physical Win key down"] --> H["WH_KEYBOARD_LL low-level hook"]
     H --> M{"dwExtraInfo == 0x110 ?"}
-    M -->|Yes · injected| P["Pass through · no re-entry"]
-    M -->|No · real key| S{"Solitary Win press ?"}
+    M -->|Yes · our own injection| P["Pass through · no re-entry"]
+    M -->|No · real key| S{"Only Win pressed ?"}
     S -->|Yes| E["Swallow down / up · return 1"]
     E --> T["Explorer never sees it · no native menu"]
     T --> W["PostMessage to summon zstart"]
     W --> F["AttachThreadInput to grab focus"]
-    F --> U["Live search · instant response"]
+    F --> U("Live search · instant ⚡")
     S -->|No · Win held + another key| C["Re-inject tagged Win down"]
-    C --> N["Win+E / L / R chords work normally"]
+    C --> N("Win+E / L / R still work ⌨️")
     N --> R["Re-inject tagged Win up on release"]
-    R --> OK["No stuck modifiers · keyboard never locks"]
+    R --> OK("No stuck modifiers · keyboard never locks ✅")
 ```
 
-### 2. Architecture comparison — why it is so light
+### 2️⃣ Why it's so small (vs. the other approaches)
 
 ```mermaid
 flowchart LR
-    subgraph Z["zstart · single process · ~398 KB"]
+    subgraph Z["zstart · one process · ~398 KB 🪶"]
         direction TB
-        Z1["Win32 GDI double buffer"] --> Z2["Single Win window"]
+        Z1["Win32 GDI double buffer"] --> Z2["One Win window"]
         Z3["GDI+ · logo only"] --> Z2
         Z4["WH_KEYBOARD_LL"] --> Z2
     end
@@ -78,12 +81,12 @@ flowchart LR
         direction TB
         E1["Chromium renderer"] --> E2["Hundreds of MB · seconds to start"]
     end
-    Z --> ADV["No Explorer injection · no registry · zero idle timers"]
+    Z --> ADV("No Explorer injection · no registry · no idle timers 🚫")
 ```
 
-### 3. Animation & rendering — crisp text, smooth motion
+### 3️⃣ Why the text stays crisp and motion stays smooth
 
-All springs are stepped once per `State::tick(dt)`. Show and close are the same overdamped spring played in reverse, fully opaque with no alpha fade, so text never blurs or ghosts.
+Every spring is stepped once in `State::tick(dt)`. Show and close are the same spring played forward and backward, fully opaque — no alpha fade — so text never blurs or ghosts.
 
 ```mermaid
 flowchart LR
@@ -93,51 +96,49 @@ flowchart LR
     D --> E["SetWindowPos whole-window slide"]
     B --> F["color_sp / style_sp / panel_sp"]
     F --> G["paint reads display color · double-buffered BitBlt"]
-    G --> H["Fully opaque · text always sharp"]
+    G --> H("Fully opaque · always sharp ✨")
 ```
 
 ---
 
-## Controls & features
+## How to use it ⌨️
 
-- **Press `Win`**: summon / hide; chords such as `Win+E` / `Win+L` / `Win+R` keep working
-- **Live search**: type to filter apps (parses Start Menu `.lnk` / `.exe`, Unicode including CJK), matched substrings highlighted in the accent color
-- **Keyboard**: `↑` `↓` navigate, `Enter` launch, `Esc` or click outside to close
-- **Mouse**: single-click select, double-click launch; double-click tray icon to summon, right-click tray → "Exit zstart"
-- **Recent apps**: empty query shows the 5 most recently launched apps above all apps; each app shows its real icon
-- **Instant save**: all settings are written automatically to `%APPDATA%\zstart`
+- **`Win`**: summon / hide; `Win+E` / `Win+L` / `Win+R` and friends keep working
+- **🔍 Search**: type to filter as you go (reads Start Menu `.lnk` / `.exe`, Unicode including CJK), matches highlighted in the accent color
+- **Keyboard**: `↑` `↓` move, `Enter` launch, `Esc` or click outside to close
+- **🖱️ Mouse**: single-click select, double-click launch; double-click tray icon to summon, right-click → "Exit zstart"
+- **🕘 Recent**: with an empty query the 5 most recently launched apps sit on top, all apps below, each with its real icon
+- Settings auto-save to `%APPDATA%\zstart` and apply immediately
 
-### Settings panel
+### What you can tweak 🎨
 
 | Group | Options |
 |---|---|
-| Appearance style | **Normal** (rounded window + Microsoft YaHei UI antialiased) / **Pixel** (square window + SimSun bitmap, no antialiasing) |
+| Appearance style | **Normal** (rounded + Microsoft YaHei UI, antialiased) / **Pixel** (square + SimSun bitmap, no antialiasing) |
 | Theme | Follow system / Light / Dark |
-| Accent color | Green, Blue, Purple, Orange, Pink, Cyan (6 accents) |
+| Accent color | Green, Blue, Purple, Orange, Pink, Cyan (6) |
 | Language | Follow system / 简体 / 繁體 / English / 日本語 |
 
-> Font sizes of both styles are calibrated via `TEXTMETRIC` with vertical baseline compensation, so switching styles keeps size and position consistent.
+> Both styles' font sizes are calibrated with `TEXTMETRIC`, so switching doesn't make text jump.
 
 ---
 
-## Download & run
+## Download & run 📦
 
-1. Download [`zstart-win-x64.zip`](zstart-win-x64.zip) (or just [`zstart.exe`](zstart.exe)), unzip, and **double-click to run** — no installer.
-2. It stays in the tray; press `Win` to summon.
-3. No auto-start on first run; add it to your startup items if desired.
+1. Grab [`zstart-win-x64.zip`](zstart-win-x64.zip) (or just [`zstart.exe`](zstart.exe)), unzip, **double-click to run** — no installer.
+2. It hides in the tray; press `Win` to bring it up.
+3. No auto-start by default — add it to startup yourself if you want.
 
-**Uninstall**: right-click tray → "Exit zstart" or end the process, delete the exe and `%APPDATA%\zstart`. No registry writes, no Explorer injection.
+**Uninstall** 🗑️: right-click tray → "Exit zstart" or end the process, delete the exe and `%APPDATA%\zstart`. No registry writes, no Explorer injection.
 
 **Data files**: `%APPDATA%\zstart\settings.txt` (preferences), `%APPDATA%\zstart\recent.txt` (recent apps, max 20).
 
-**Tested on**: Windows 10 Home 22H2 x64 (Build 19045); Win32 API is also compatible with Windows 11.
+**Tested on**: Win10 Home 22H2 x64 (Build 19045); plain Win32 API, works on Win11 too.
 
 ---
 
 <div align="center">
 
 [简体中文](README.md) · [English](README_EN.md) · [日本語](README_JA.md)
-
-Full source and development history: [Gitee development repo](https://gitee.com/KlowM/zstart.git)
 
 </div>
